@@ -10,7 +10,7 @@ import voluptuous as vol
 import yaml
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import HomeAssistant, CoreState, Event, ServiceCall, callback
+from homeassistant.core import Context, HomeAssistant, CoreState, Event, ServiceCall, callback
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import discovery
 from homeassistant.util import dt as dt_util
@@ -183,7 +183,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def _handle_trigger(call: ServiceCall) -> None:
         zw_network = str(call.data.get("zw_network"))
         zw_scene = int(call.data.get("zw_scene"))
-        await _maybe_fire(f"{zw_network}-{zw_scene}")
+        await _maybe_fire(f"{zw_network}-{zw_scene}", call.context)
 
     @callback
     def _debounced(key: str) -> bool:
@@ -195,12 +195,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         state._last_fire[key] = now
         return True
 
-    async def _call_entity(entity_id: str) -> None:
+    async def _call_entity(entity_id: str, parent: Context) -> None:
         dom = entity_id.split(".", 1)[0]
         domain, service = DOMAIN_SERVICE_MAP.get(dom, ("homeassistant", "turn_on"))
-        await hass.services.async_call(domain, service, {"entity_id": entity_id}, blocking=False)
+        # A child of the keypad event's (or the service call's) context, so the
+        # state changes this causes are attributed to it and not mistaken for
+        # changes made at the device.
+        context = Context(user_id=parent.user_id, parent_id=parent.id)
+        await hass.services.async_call(
+            domain, service, {"entity_id": entity_id}, blocking=False, context=context
+        )
 
-    async def _maybe_fire(key: str) -> None:
+    async def _maybe_fire(key: str, parent: Context) -> None:
         if not state.has(key):
             _LOGGER.warning("%s: no targets mapped for key '%s'", DOMAIN, key)
             return
@@ -214,7 +220,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             return
 
         _LOGGER.info("%s: activating %s for key '%s'", DOMAIN, entity_ids, key)
-        await asyncio.gather(*[_call_entity(e) for e in entity_ids], return_exceptions=True)
+        await asyncio.gather(*[_call_entity(e, parent) for e in entity_ids], return_exceptions=True)
 
     @callback
     def _event_listener(event: Event) -> None:
@@ -229,7 +235,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             key = f"{int(home_id)}-{int(value)}"
         except (ValueError, TypeError):
             return
-        hass.async_create_task(_maybe_fire(key))
+        hass.async_create_task(_maybe_fire(key, event.context))
 
     # register services
     hass.services.async_register(DOMAIN, "reload", _handle_reload)

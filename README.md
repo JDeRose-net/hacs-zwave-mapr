@@ -154,6 +154,11 @@ For verbose logs:
 
 ## Changelog
 
+- 0.2.5
+  - Actions run as a child of the triggering event's (or service call's) context, so the state changes they cause are attributed to the keypad press
+- 0.2.4
+  - Fixed entity IDs `sensor.zwave_mapr_map` and `button.zwave_mapr_reload`; device named "Z-Wave Scenes Mapr"
+  - Mappings load once: at setup if Home Assistant is running, otherwise when it has started
 - 0.2.3
   - Default mapping file moved to `/config/etc/zwave-mapr/mappings.yaml`
   - First-run bootstrap creates default file (copy example or `{}`)
